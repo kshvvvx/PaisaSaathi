@@ -282,6 +282,199 @@ def run_benefit_step(sid: str, state: dict, text: str, hindi: bool) -> VoiceRepl
         "क्या आप एक काल्पनिक उदाहरण सुनना चाहेंगे? कृपया 'हाँ' या 'नहीं' बोलें।",
         "Would you like to hear a fictional example? Please say 'yes' or 'no'.",
     )
+# ---------------------------------------------------------------------------
+# SMS interpreter (demo only). Simple local keyword rules.
+# No AI service is used. Pasted messages are never saved, logged, or sent anywhere.
+# ---------------------------------------------------------------------------
+
+class SmsRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=1000)
+
+
+class SmsReply(BaseModel):
+    category: str
+    risk: str  # "high", "caution", "info" or "unknown"
+    title: str
+    explanation: str
+    advice: list[str]
+    disclaimer: str
+    demo: bool = True
+
+
+SMS_DISCLAIMER = (
+    "This is a demo that uses simple keyword rules. It cannot verify whether a message is genuine. "
+    "To be sure, check through your bank's official app, helpline, or branch."
+)
+SMS_NEVER_SHARE = "Never share your OTP, PIN, password, or card details with anyone, even if they say they are from the bank."
+SMS_CHECK_OFFICIAL = (
+    "Check through your bank's official app, the helpline number printed on your card or passbook, or your branch. "
+    "Do not use phone numbers or links given in the message."
+)
+
+# English words use \b so "pin" does not match inside "shipping".
+# Hindi words are plain text, because \b does not work reliably with Devanagari.
+SMS_LINK_RE = re.compile(
+    r"https?://|www\.|\b[a-z0-9-]+\.(?:com|in|xyz|top|info|link|ly|apk|cc|club|online|site)\b",
+    re.IGNORECASE,
+)
+SMS_PUSHY_RE = re.compile(
+    r"\b(?:urgent|urgently|immediately|expire|expires|expired|blocked|block|suspended|suspend|"
+    r"deactivated|kyc|update|verify|claim|prize|reward|lottery|winner|last chance)\b"
+    r"|ब्लॉक|बंद|अपडेट|तुरंत|इनाम",
+    re.IGNORECASE,
+)
+SMS_ASK_SECRET_RE = re.compile(
+    r"\b(?:share|send|give|tell|provide|enter|submit|reply|forward|confirm|verify)\b[^.\n]{0,40}"
+    r"\b(?:otp|pin|password|cvv|passcode|card number|account number)\b"
+    r"|\b(?:otp|pin|password|cvv)\b[^.\n]{0,30}\b(?:share|send|bhejo|bhejiye|batao|bataiye)\b"
+    r"|(?:ओटीपी|पिन|पासवर्ड|सीवीवी)[^।.\n]{0,30}(?:बताएं|बताइए|बताओ|भेजें|भेजिए|भेजो|शेयर)",
+    re.IGNORECASE,
+)
+SMS_WARNING_RE = re.compile(
+    r"\bdo not\b|\bdon.?t\b|\bnever\b|न बताएं|न बताइए|साझा न|किसी को नहीं",
+    re.IGNORECASE,
+)
+SMS_OTP_RE = re.compile(r"\botp\b|\bone[- ]time (?:password|pin)\b|ओटीपी", re.IGNORECASE)
+SMS_DBT_RE = re.compile(
+    r"\b(?:dbt|pension|subsidy|kisan|scholarship|pfms|direct benefit|nrega|mgnrega)\b"
+    r"|पेंशन|डीबीटी|सब्सिडी|किसान|छात्रवृत्ति",
+    re.IGNORECASE,
+)
+SMS_DEBIT_RE = re.compile(
+    r"\b(?:debited|debit|withdrawn|withdrawal|spent|deducted|paid|sent|kat gaye|kata|kate)\b"
+    r"|डेबिट|कट गए|कटे|निकाले|निकासी",
+    re.IGNORECASE,
+)
+SMS_CREDIT_RE = re.compile(
+    r"\b(?:credited|credit|received|deposited|deposit|jama)\b|क्रेडिट|जमा|प्राप्त",
+    re.IGNORECASE,
+)
+
+
+def sms_result(category: str, risk: str, title: str, explanation: str, advice: list[str]) -> SmsReply:
+    return SmsReply(
+        category=category,
+        risk=risk,
+        title=title,
+        explanation=explanation,
+        advice=advice,
+        disclaimer=SMS_DISCLAIMER,
+    )
+
+
+def explain_sms(text: str) -> SmsReply:
+    """Classify the message with simple rules. The text is never stored or repeated."""
+    has_link = bool(SMS_LINK_RE.search(text))
+
+    # 1) The message asks you to share an OTP, PIN, password or similar.
+    #    ("Do not share your OTP" is a warning, not a request, so warnings are skipped.)
+    if SMS_ASK_SECRET_RE.search(text) and not SMS_WARNING_RE.search(text):
+        return sms_result(
+            "secret_request", "high", "Asks for a secret code or PIN",
+            "This message appears to ask you to share an OTP, PIN, password, or similar secret. "
+            "Real banks and government offices do not ask for these by SMS or phone. "
+            "This is a common sign of a scam.",
+            [
+                SMS_NEVER_SHARE,
+                "Do not reply to this message.",
+                SMS_CHECK_OFFICIAL,
+            ],
+        )
+
+    # 2) The message contains a link.
+    if has_link:
+        if SMS_PUSHY_RE.search(text):
+            return sms_result(
+                "suspicious_link", "high", "Link with an urgent or pressuring message",
+                "This message contains a link and uses urgent or pressuring words, such as a block, "
+                "expiry, update, or prize. Scam messages often work this way to make people tap quickly.",
+                [
+                    "Do not tap the link or download anything from it.",
+                    SMS_NEVER_SHARE,
+                    SMS_CHECK_OFFICIAL,
+                ],
+            )
+        return sms_result(
+            "suspicious_link", "caution", "Contains a link",
+            "This message contains a link. This demo cannot tell whether the link is safe or fake.",
+            [
+                "Avoid tapping the link until you are sure about it.",
+                SMS_CHECK_OFFICIAL,
+            ],
+        )
+
+    # 3) A one-time password message.
+    if SMS_OTP_RE.search(text):
+        return sms_result(
+            "otp_message", "info", "One-time password (OTP) message",
+            "This looks like an OTP message. An OTP is a short-lived code used to confirm a login or a payment. "
+            "Anyone who has the code can approve that action.",
+            [
+                "Use the code only in the app or website where you just started that action.",
+                "If you did not request it, ignore the code. Someone may be trying to use your account, "
+                "so contact your bank through its official app or helpline.",
+                SMS_NEVER_SHARE,
+            ],
+        )
+
+    # 4) DBT, pension, subsidy or scholarship.
+    if SMS_DBT_RE.search(text):
+        return sms_result(
+            "dbt_pension", "info", "Government benefit message (DBT, pension, or subsidy)",
+            "This looks like a message about a government benefit such as DBT, pension, subsidy, or PM-Kisan. "
+            "Such messages usually say that a payment was made or is being processed. "
+            "This demo cannot confirm that any payment really happened.",
+            [
+                "To check your real payment, use the official scheme portal, your bank's app or passbook, "
+                "or your local office.",
+                "Be careful if the message asks for money, an OTP, a PIN, or bank details.",
+            ],
+        )
+
+    # 5) A debit alert.
+    if SMS_DEBIT_RE.search(text):
+        return sms_result(
+            "debit_alert", "info", "Debit alert (money going out)",
+            "This looks like a debit alert. It says money was taken out of an account, "
+            "and usually shows the amount, the date, and part of the account number. "
+            "This demo cannot confirm that the payment really happened.",
+            [
+                "If you recognise this payment, no action is needed.",
+                "If you do not recognise it, contact your bank right away through its official app or helpline.",
+                "Check the real transaction in your bank's official app or passbook.",
+            ],
+        )
+
+    # 6) A credit alert.
+    if SMS_CREDIT_RE.search(text):
+        return sms_result(
+            "credit_alert", "info", "Credit alert (money coming in)",
+            "This looks like a credit alert. It says money was added to an account. "
+            "This demo cannot confirm that the money really arrived.",
+            [
+                "Check your balance in your bank's official app or passbook.",
+                "Be careful if someone says the money was sent by mistake and asks you to send it back. "
+                "Check with your bank first.",
+            ],
+        )
+
+    # 7) Anything else.
+    return sms_result(
+        "unknown", "unknown", "Cannot identify this message",
+        "This demo could not tell what kind of message this is. "
+        "That does not mean it is safe or unsafe.",
+        [
+            "Do not tap links or call numbers in a message you are unsure about.",
+            SMS_NEVER_SHARE,
+            SMS_CHECK_OFFICIAL,
+        ],
+    )
+
+
+@app.post("/api/sms/explain", response_model=SmsReply)
+def explain_sms_message(payload: SmsRequest) -> SmsReply:
+    """Explain a pasted SMS in plain language. Nothing is stored, logged, or sent anywhere."""
+    return explain_sms(payload.text)
 
 @app.get("/api/health")
 def health() -> dict[str, str]:

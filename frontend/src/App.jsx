@@ -6,6 +6,13 @@ const API_URL = import.meta.env.VITE_API_BASE_URL || ''
 // Steps of the mock complaint flow where the app is waiting for the user's answer.
 const FLOW_STEPS_IN_PROGRESS = ['awaiting_description', 'awaiting_day', 'awaiting_confirm']
 
+// Colors and labels for the SMS explainer result card.
+const RISK_STYLES = {
+  high: { box: 'border-red-300 bg-red-50', label: 'text-red-900', name: 'High risk' },
+  caution: { box: 'border-amber-300 bg-amber-50', label: 'text-amber-900', name: 'Be careful' },
+  info: { box: 'border-emerald-200 bg-emerald-50', label: 'text-emerald-900', name: 'Common message type' },
+  unknown: { box: 'border-slate-300 bg-slate-50', label: 'text-slate-700', name: 'Cannot identify' },
+}
 function makeSessionId() {
   // A random ID that only lives in this browser tab. It is not stored anywhere.
   return window.crypto?.randomUUID ? window.crypto.randomUUID() : `s-${Date.now()}-${Math.random().toString(16).slice(2)}`
@@ -20,10 +27,45 @@ export default function App() {
   const [sessionId] = useState(makeSessionId)
   const [flowStep, setFlowStep] = useState('')
   const [sampleReference, setSampleReference] = useState('')
+  const [smsText, setSmsText] = useState('')
+  const [smsResult, setSmsResult] = useState(null)
+  const [smsError, setSmsError] = useState('')
+  const [smsLoading, setSmsLoading] = useState(false)
   const recognitionRef = useRef(null)
 
   const inComplaintFlow = FLOW_STEPS_IN_PROGRESS.includes(flowStep)
+  // Shown as a warning if the pasted text contains a long number (maybe an OTP or account number).
+  const smsHasLongNumber = /\d{6,}/.test(smsText)
 
+  async function explainSms() {
+    const text = smsText.trim()
+    if (!text) {
+      setSmsError('Please paste a message first.')
+      return
+    }
+    setSmsError('')
+    setSmsResult(null)
+    setSmsLoading(true)
+    try {
+      const response = await fetch(`${API_URL}/api/sms/explain`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      })
+      if (!response.ok) throw new Error('The demo service returned an error.')
+      setSmsResult(await response.json())
+    } catch {
+      setSmsError('Could not get an explanation. Please make sure the backend is running.')
+    } finally {
+      setSmsLoading(false)
+    }
+  }
+
+  function clearSms() {
+    setSmsText('')
+    setSmsResult(null)
+    setSmsError('')
+  }
   useEffect(() => () => recognitionRef.current?.stop(), [])
 
   function speak(text) {
@@ -124,6 +166,69 @@ export default function App() {
           {error && <p className="mt-5 rounded-xl bg-amber-50 p-4 text-sm leading-6 text-amber-950" role="alert">{error}</p>}
 
           <div className="mt-8 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950"><strong>Demo safety:</strong> No real bank, payment, pension or account data is accessed. Never speak account numbers, PINs, passwords or OTPs here.</div>
+        </section>
+        <section className="mt-8 rounded-3xl border border-slate-200 bg-white p-6 shadow-xl shadow-emerald-950/5 sm:p-10">
+          <p className="mb-2 text-sm font-semibold text-emerald-800">SMS EXPLAINER · DEMO</p>
+          <h2 className="mb-3 text-2xl font-bold tracking-tight text-slate-900">Not sure about a message?</h2>
+          <p className="mb-5 max-w-xl leading-7 text-slate-600">
+            Paste a bank or government SMS below and get a plain-language explanation. This demo uses simple rules, cannot verify whether a message is genuine, and does not save what you paste.
+          </p>
+
+          <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950">
+            <strong>Before you paste:</strong> replace any OTP, PIN, or account digits with X (for example, XXXXXX). Never type your PIN or password here.
+          </div>
+
+          <label htmlFor="sms-text" className="mb-2 block font-medium text-slate-700">Message text</label>
+          <textarea
+            id="sms-text"
+            value={smsText}
+            onChange={(event) => setSmsText(event.target.value)}
+            maxLength={1000}
+            rows={5}
+            placeholder="Paste the SMS here"
+            className="w-full rounded-xl border border-slate-300 p-4 text-slate-900 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-200"
+          />
+
+          {smsHasLongNumber && (
+            <p className="mt-2 rounded-lg bg-amber-50 p-3 text-sm leading-6 text-amber-950" role="alert">
+              This message contains a long number. If it is an OTP or account number, replace the digits with X before pressing the button.
+            </p>
+          )}
+
+          <div className="mt-4 flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={explainSms}
+              disabled={smsLoading}
+              className="rounded-xl bg-emerald-700 px-6 py-3 font-semibold text-white transition hover:bg-emerald-800 focus:outline-none focus:ring-4 focus:ring-emerald-200 disabled:opacity-60"
+            >
+              {smsLoading ? 'Checking…' : 'Explain this message'}
+            </button>
+            <button
+              type="button"
+              onClick={clearSms}
+              className="rounded-xl border border-slate-300 px-6 py-3 font-semibold text-slate-700 transition hover:bg-slate-50 focus:outline-none focus:ring-4 focus:ring-slate-200"
+            >
+              Clear
+            </button>
+          </div>
+
+          {smsError && <p className="mt-4 rounded-xl bg-amber-50 p-4 text-sm leading-6 text-amber-950" role="alert">{smsError}</p>}
+
+          {smsResult && (
+            <div className={`mt-6 rounded-2xl border-2 p-5 ${(RISK_STYLES[smsResult.risk] || RISK_STYLES.unknown).box}`} role="status">
+              <p className={`mb-1 text-xs font-bold uppercase tracking-wider ${(RISK_STYLES[smsResult.risk] || RISK_STYLES.unknown).label}`}>
+                {(RISK_STYLES[smsResult.risk] || RISK_STYLES.unknown).name} · Demo
+              </p>
+              <h3 className="mb-2 text-xl font-bold text-slate-900">{smsResult.title}</h3>
+              <p className="mb-4 leading-7 text-slate-800">{smsResult.explanation}</p>
+              <p className="mb-2 text-sm font-semibold text-slate-900">What you can do</p>
+              <ul className="mb-4 list-disc space-y-2 pl-5 leading-6 text-slate-800">
+                {smsResult.advice.map((item) => <li key={item}>{item}</li>)}
+              </ul>
+              <p className="text-sm leading-6 text-slate-700">{smsResult.disclaimer}</p>
+            </div>
+          )}
         </section>
         <p className="mt-6 text-center text-xs leading-5 text-slate-500">Speech recognition and spoken playback are provided by your browser. Depending on the browser, audio may be processed by its speech service. Recognition support also varies by browser and internet connection.</p>
       </div>
