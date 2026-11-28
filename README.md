@@ -56,12 +56,9 @@ Open `http://localhost:8000/api/health` in another browser tab. It should show `
 Git tracks project changes locally. GitHub hosts a copy so the hackathon team can review the public repository.
 
 1. On GitHub.com, create a **new empty public repository** named `paisasaathi` (do not add a README, license, or `.gitignore`; this folder already has those basics).
-2. In the project root terminal, run the commands below. Replace `YOUR-USERNAME` with your GitHub username:
+2. In the project root terminal, connect this local repository to GitHub and push its first commit. Replace `YOUR-USERNAME` with your GitHub username:
 
 ```powershell
-git init -b main
-git add .
-git commit -m "Build PaisaSaathi voice demo"
 git remote add origin https://github.com/YOUR-USERNAME/paisasaathi.git
 git push -u origin main
 ```
