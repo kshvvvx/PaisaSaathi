@@ -196,7 +196,92 @@ def run_complaint_step(sid: str, state: dict, text: str, hindi: bool) -> VoiceRe
         "कृपया 'पुष्टि' या 'रद्द' बोलें।",
         "Please say 'confirm' or 'cancel'.",
     )
+# ---------------------------------------------------------------------------
+# Mock DBT / pension / subsidy status conversation (demo only).
+# It never reads real records. The example it offers is fictional.
+# ---------------------------------------------------------------------------
 
+BENEFIT_WORDS = {
+    "pension", "dbt", "subsidy", "kisan", "scholarship",
+    "पेंशन", "डीबीटी", "सब्सिडी", "किसान", "छात्रवृत्ति",
+}
+STATUS_WORDS = {
+    "status", "kab", "when", "aaya", "aayi", "aaye", "payment", "paisa", "paise",
+    "installment", "kist", "check",
+    "स्थिति", "कब", "आया", "आई", "आए", "भुगतान", "पेमेंट", "पैसे", "पैसा", "किस्त",
+}
+EXAMPLE_YES_WORDS = YES_WORDS | {
+    "sure", "yeah", "yep", "show", "dikhao", "dikhaiye", "batao", "bataiye",
+    "दिखाओ", "दिखाइए", "बताओ", "बताइए",
+}
+BENEFIT_SENSITIVE_RE = re.compile(
+    SENSITIVE_RE.pattern + r"|aadhaar|aadhar|आधार",
+    re.IGNORECASE,
+)
+
+
+def looks_like_benefit_status(text: str) -> bool:
+    words = split_into_words(text)
+    return bool(words & BENEFIT_WORDS and words & STATUS_WORDS)
+
+
+def benefit_reply(sid: str, step: str, hindi: bool, hi: str, en: str) -> VoiceReply:
+    return VoiceReply(
+        intent="benefit_status_flow",
+        response=hi if hindi else en,
+        session_id=sid,
+        flow_step=step,
+    )
+
+
+def start_benefit_session(sid: str) -> None:
+    if len(SESSIONS) >= MAX_SESSIONS:
+        SESSIONS.pop(next(iter(SESSIONS)))  # drop the oldest one
+    SESSIONS[sid] = {"flow": "benefit", "step": "awaiting_example_choice"}
+
+
+def run_benefit_step(sid: str, state: dict, text: str, hindi: bool) -> VoiceReply:
+    words = words_in(text)
+
+    # Never keep anything that looks like Aadhaar, OTP, PIN, password or a long number.
+    if BENEFIT_SENSITIVE_RE.search(text):
+        return benefit_reply(
+            sid, state["step"], hindi,
+            "कृपया आधार, अकाउंट नंबर, पिन, पासवर्ड या ओटीपी न बोलें। मैंने इसे सहेजा नहीं है। "
+            "काल्पनिक उदाहरण सुनने के लिए 'हाँ' बोलें, या रोकने के लिए 'नहीं' बोलें।",
+            "Please do not say Aadhaar, account numbers, PINs, passwords, or OTPs. I did not save that. "
+            "Say 'yes' to hear a fictional example, or 'no' to stop.",
+        )
+
+    # "No" and "cancel" are checked first, so "not okay" does not count as yes.
+    if words & NO_WORDS or words & CANCEL_WORDS:
+        SESSIONS.pop(sid, None)
+        return benefit_reply(
+            sid, "ended", hindi,
+            "ठीक है, कोई बात नहीं। मैंने कोई उदाहरण नहीं दिखाया और कुछ भी सहेजा नहीं गया है। "
+            "अपनी असली भुगतान स्थिति के लिए कृपया योजना के आधिकारिक पोर्टल, अपने बैंक या स्थानीय कार्यालय से संपर्क करें। धन्यवाद!",
+            "Okay, no problem. I did not show any example and nothing was saved. "
+            "For your real payment status, please use the official scheme portal, your bank, or your local office. Take care!",
+        )
+
+    if words & EXAMPLE_YES_WORDS:
+        SESSIONS.pop(sid, None)
+        return benefit_reply(
+            sid, "example_shown", hindi,
+            "यह एक काल्पनिक उदाहरण है, आपका असली भुगतान नहीं है। मान लीजिए आशा नाम की एक काल्पनिक महिला की "
+            "1,500 रुपये की नमूना पेंशन, एक काल्पनिक तारीख, यानी 5 तारीख को, 'जमा' दिखती है। "
+            "आपकी असली स्थिति अलग हो सकती है। असली स्थिति के लिए योजना के आधिकारिक पोर्टल, अपने बैंक या स्थानीय कार्यालय से संपर्क करें।",
+            "This is a FICTIONAL example, not your actual payment. Imagine a made-up person named Asha, "
+            "whose sample pension of 1,500 rupees shows as 'credited' on a made-up date, the 5th. "
+            "Your real status may be different. To check your real payment, use the official scheme portal, "
+            "your bank, or your local office.",
+        )
+
+    return benefit_reply(
+        sid, "awaiting_example_choice", hindi,
+        "क्या आप एक काल्पनिक उदाहरण सुनना चाहेंगे? कृपया 'हाँ' या 'नहीं' बोलें।",
+        "Would you like to hear a fictional example? Please say 'yes' or 'no'.",
+    )
 
 @app.get("/api/health")
 def health() -> dict[str, str]:
@@ -210,9 +295,11 @@ def respond(payload: VoiceRequest) -> VoiceReply:
     hindi = payload.language.lower().startswith("hi")
     sid = payload.session_id or uuid.uuid4().hex
 
-    # 1) Already in the complaint flow? Continue it.
+    # 1) Already in a flow? Continue it.
     state = SESSIONS.get(sid)
     if state is not None:
+        if state.get("flow") == "benefit":
+            return run_benefit_step(sid, state, payload.text, hindi)
         return run_complaint_step(sid, state, payload.text, hindi)
 
     # 2) Message looks like a failed-payment complaint? Start the flow.
@@ -224,6 +311,18 @@ def respond(payload: VoiceRequest) -> VoiceReply:
             "अकाउंट नंबर, पिन, पासवर्ड या ओटीपी न बोलें।",
             "This is only a demo, and no real complaint will be filed. Please tell me what happened with your payment. "
             "Do not say account numbers, PINs, passwords, or OTPs.",
+        )
+    # 2b) Message asks about pension / DBT / subsidy status? Start that conversation.
+    if looks_like_benefit_status(payload.text):
+        start_benefit_session(sid)
+        return benefit_reply(
+            sid, "awaiting_example_choice", hindi,
+            "मैं सिर्फ़ एक डेमो हूँ, इसलिए आपके असली पेंशन, डीबीटी या सब्सिडी भुगतान रिकॉर्ड नहीं देख सकता। "
+            "मैं आपसे आधार, अकाउंट नंबर, पिन, पासवर्ड या ओटीपी नहीं माँगूँगा। "
+            "क्या आप जानना चाहेंगे कि भुगतान की स्थिति कैसी दिख सकती है, एक काल्पनिक उदाहरण के साथ? 'हाँ' या 'नहीं' बोलें।",
+            "I am only a demo, so I cannot see your real pension, DBT, or subsidy payment records. "
+            "I will never ask for your Aadhaar number, account number, PIN, password, or OTP. "
+            "Would you like to hear a fictional example of how a payment status might look? Say 'yes' or 'no'.",
         )
 
     # 3) Otherwise: the original Phase 1 behavior, unchanged.

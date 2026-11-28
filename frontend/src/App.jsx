@@ -60,6 +60,8 @@ export default function App() {
   }
 
   function startListening() {
+    // Stop any reply that is still being spoken, so it does not overlap the next recording.
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel()
     setError('')
     setReply('')
     setSampleReference('')
