@@ -14,7 +14,7 @@ PaisaSaathi is a voice-first banking assistance prototype. Phase 1 proves the ba
 
 - `frontend/` — React, Vite, Tailwind, microphone UI, browser speech recognition and spoken playback.
 - `backend/app/main.py` — FastAPI health check and mock voice response endpoint.
-- `compose.yaml` — starts the same frontend and backend in Docker Compose when Docker is installed.
+- `docker-compose.yml` — starts the frontend and backend in Docker Compose when Docker is installed.
 - `.env.example` — safe example configuration; copy it to `.env` only if you need to change the local API URL.
 
 ## Run locally in VS Code
@@ -56,7 +56,7 @@ Open `http://localhost:8000/api/health` in another browser tab. It should show `
 Git tracks project changes locally. GitHub hosts a copy so the hackathon team can review the public repository.
 
 1. On GitHub.com, create a **new empty public repository** named `paisasaathi` (do not add a README, license, or `.gitignore`; this folder already has those basics).
-2. In the project root terminal, connect this local repository to GitHub and push its first commit. Replace `YOUR-USERNAME` with your GitHub username:
+2. In the project root terminal, connect this local repository to GitHub and push its saved changes. Replace `YOUR-USERNAME` with your GitHub username:
 
 ```powershell
 git remote add origin https://github.com/YOUR-USERNAME/paisasaathi.git
