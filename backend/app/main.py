@@ -44,7 +44,63 @@ class VoiceReply(BaseModel):
 SESSIONS: dict[str, dict] = {}
 MAX_SESSIONS = 200
 
-START_WORDS = ("failed", "fail", "complaint", "complain", "शिकायत", "फेल", "असफल", "विफल")
+# --- Detecting "failed or missing payment" messages (English, Hindi, Hinglish) ---
+COMPLAINT_WORDS = {"complaint", "complain", "शिकायत"}
+
+# Clear failure words: these start the flow on their own.
+FAILED_WORDS = {
+    "failed", "fail", "failure", "declined", "unsuccessful",
+    "फेल", "फ़ेल", "फेल्ड", "असफल", "विफल",
+}
+
+# Weaker hints: these only count when a money word is also present.
+WEAK_FAILED_WORDS = {"pending", "stuck", "पेंडिंग"}
+
+MONEY_WORDS = {
+    "payment", "paise", "paisa", "money", "upi", "transaction", "amount", "refund", "transfer",
+    "पेमेंट", "पैसे", "पैसा", "भुगतान", "यूपीआई", "ट्रांजैक्शन", "ट्रांजेक्शन", "लेनदेन", "रिफंड",
+}
+
+# "Not / no" words, and "arrived / received / happened" words.
+NOT_WORDS = {
+    "not", "isnt", "wasnt", "never", "cant", "couldnt",
+    "didnt", "hasnt", "havent",
+    "nahi", "nahin", "nhi", "नहीं", "नही",
+}
+ARRIVED_WORDS = {
+    "received", "receive", "arrived", "arrive", "reached", "credited",
+    "mile", "mila", "mili", "pahuncha", "pahunche", "pahunchi", "pahucha", "pohcha",
+    "aaya", "aaye", "aayi", "hua", "hui", "hue",
+    "मिले", "मिला", "मिली", "पहुँचा", "पहुंचा", "पहुँचे", "पहुंचे", "पहुँची", "पहुंची",
+    "आया", "आए", "आये", "आई", "हुआ", "हुई", "हुए",
+}
+PAST_NOT_WORDS = {"didnt", "hasnt", "havent"}
+GET_WORDS = {"get", "got"}
+
+
+def split_into_words(text: str) -> set[str]:
+    """Lowercase the text, drop punctuation, and return the set of words."""
+    text = text.lower().replace("'", "").replace("’", "")  # didn't -> didnt
+    for ch in ".,!?;:।\"()-/":
+        text = text.replace(ch, " ")
+    return set(text.split())
+
+
+def looks_like_failed_payment(text: str) -> bool:
+    words = split_into_words(text)
+
+    if words & COMPLAINT_WORDS or words & FAILED_WORDS:
+        return True
+
+    if not words & MONEY_WORDS:
+        return False  # no money word, so this is not a payment problem
+
+    if words & WEAK_FAILED_WORDS:
+        return True
+
+    never_arrived = bool(words & NOT_WORDS and words & ARRIVED_WORDS)
+    didnt_get_it = bool(words & PAST_NOT_WORDS and words & GET_WORDS)
+    return never_arrived or didnt_get_it
 CANCEL_WORDS = {"cancel", "stop", "रद्द", "कैंसिल"}
 NO_WORDS = {"no", "nahi", "nahin", "नहीं", "नही"}
 YES_WORDS = {
@@ -160,7 +216,7 @@ def respond(payload: VoiceRequest) -> VoiceReply:
         return run_complaint_step(sid, state, payload.text, hindi)
 
     # 2) Message looks like a failed-payment complaint? Start the flow.
-    if any(word in text for word in START_WORDS):
+    if looks_like_failed_payment(payload.text):
         start_session(sid)
         return flow_reply(
             sid, "awaiting_description", hindi,
