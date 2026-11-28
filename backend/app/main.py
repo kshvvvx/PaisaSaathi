@@ -360,15 +360,22 @@ def sms_result(category: str, risk: str, title: str, explanation: str, advice: l
         advice=advice,
         disclaimer=SMS_DISCLAIMER,
     )
-
+def asks_for_secret(text: str) -> bool:
+    """True if any single sentence asks for an OTP, PIN, password or similar
+    and is not itself a warning (like "Never share your OTP")."""
+    for sentence in re.split(r"[.!?।;\n]+", text):
+        if SMS_ASK_SECRET_RE.search(sentence) and not SMS_WARNING_RE.search(sentence):
+            return True
+    return False
 
 def explain_sms(text: str) -> SmsReply:
     """Classify the message with simple rules. The text is never stored or repeated."""
     has_link = bool(SMS_LINK_RE.search(text))
 
-    # 1) The message asks you to share an OTP, PIN, password or similar.
-    #    ("Do not share your OTP" is a warning, not a request, so warnings are skipped.)
-    if SMS_ASK_SECRET_RE.search(text) and not SMS_WARNING_RE.search(text):
+    # 1) A sentence asks you to share an OTP, PIN, password or similar.
+    #    Each sentence is checked on its own, so a "never share your OTP" warning
+    #    in one sentence cannot hide a real request in another.
+    if asks_for_secret(text):
         return sms_result(
             "secret_request", "high", "Asks for a secret code or PIN",
             "This message appears to ask you to share an OTP, PIN, password, or similar secret. "
