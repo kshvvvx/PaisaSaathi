@@ -1,0 +1,111 @@
+import { useEffect, useRef, useState } from 'react'
+
+// Local Vite proxies /api to FastAPI; Docker's Nginx does the same.
+const API_URL = import.meta.env.VITE_API_BASE_URL || ''
+
+export default function App() {
+  const [language, setLanguage] = useState('hi-IN')
+  const [status, setStatus] = useState('Ready when you are')
+  const [transcript, setTranscript] = useState('')
+  const [reply, setReply] = useState('')
+  const [error, setError] = useState('')
+  const recognitionRef = useRef(null)
+
+  useEffect(() => () => recognitionRef.current?.stop(), [])
+
+  function speak(text) {
+    if (!('speechSynthesis' in window)) return
+    window.speechSynthesis.cancel()
+    const utterance = new SpeechSynthesisUtterance(text)
+    utterance.lang = language
+    window.speechSynthesis.speak(utterance)
+  }
+
+  async function handleTranscript(text) {
+    setTranscript(text)
+    setStatus('Preparing a demo response…')
+    try {
+      const response = await fetch(`${API_URL}/api/voice/respond`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, language }),
+      })
+      if (!response.ok) throw new Error('The demo service returned an error.')
+      const data = await response.json()
+      setReply(data.response)
+      setStatus('Response ready')
+      speak(data.response)
+    } catch {
+      const fallback = language.startsWith('hi')
+        ? 'डेमो सर्वर से संपर्क नहीं हो पाया। कृपया सुनिश्चित करें कि बैकएंड चालू है।'
+        : 'I could not reach the demo service. Please make sure the backend is running.'
+      setError(fallback)
+      setStatus('Could not reach the demo service')
+    }
+  }
+
+  function startListening() {
+    setError('')
+    setReply('')
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
+    if (!Recognition) {
+      setError('Speech recognition is unavailable in this browser. Please try Chrome or Edge.')
+      return
+    }
+    const recognition = new Recognition()
+    recognition.lang = language
+    recognition.interimResults = false
+    recognition.maxAlternatives = 1
+    recognition.onstart = () => setStatus('Listening… speak now')
+    recognition.onerror = (event) => {
+      setStatus('Microphone stopped')
+      setError(event.error === 'not-allowed'
+        ? 'Microphone permission was blocked. Allow it in your browser address bar and try again.'
+        : `Speech recognition stopped (${event.error}). Please try again.`)
+    }
+    recognition.onend = () => setStatus((current) => current === 'Listening… speak now' ? 'Ready when you are' : current)
+    recognition.onresult = (event) => handleTranscript(event.results[0][0].transcript)
+    recognitionRef.current = recognition
+    recognition.start()
+  }
+
+  return (
+    <main className="min-h-screen px-4 py-8 sm:px-8 sm:py-12">
+      <div className="mx-auto max-w-3xl">
+        <header className="mb-10 flex items-center gap-3">
+          <div className="grid h-12 w-12 place-items-center rounded-2xl bg-emerald-700 text-2xl text-white" aria-hidden="true">₹</div>
+          <div>
+            <p className="text-sm font-semibold uppercase tracking-[0.18em] text-emerald-800">PaisaSaathi</p>
+            <p className="text-sm text-slate-600">Banking help, in your language</p>
+          </div>
+        </header>
+
+        <section className="rounded-3xl border border-emerald-100 bg-white p-6 shadow-xl shadow-emerald-950/5 sm:p-10">
+          <p className="mb-2 text-sm font-semibold text-emerald-800">VOICE DEMO · MOCK MODE</p>
+          <h1 className="mb-3 text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">How can I help you today?</h1>
+          <p className="mb-8 max-w-xl leading-7 text-slate-600">Tap the microphone and speak naturally. This prototype listens in your browser and reads a sample response aloud.</p>
+
+          <div className="mb-7 flex flex-col gap-3 sm:flex-row sm:items-center">
+            <label htmlFor="language" className="font-medium text-slate-700">Speaking language</label>
+            <select id="language" value={language} onChange={(event) => setLanguage(event.target.value)} className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-800 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-200">
+              <option value="hi-IN">हिन्दी</option>
+              <option value="en-IN">English (India)</option>
+            </select>
+          </div>
+
+          <button type="button" onClick={startListening} className="flex min-h-24 w-full items-center justify-center gap-4 rounded-2xl bg-emerald-700 px-6 py-5 text-xl font-semibold text-white shadow-lg shadow-emerald-900/15 transition hover:bg-emerald-800 focus:outline-none focus:ring-4 focus:ring-emerald-200">
+            <span className="text-3xl" aria-hidden="true">🎙</span><span>Tap to speak</span>
+          </button>
+          <p className="mt-4 text-center text-sm font-medium text-slate-600" role="status" aria-live="polite">{status}</p>
+
+          {transcript && <div className="mt-8 rounded-2xl bg-slate-50 p-5"><p className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">You said</p><p className="text-lg text-slate-900">{transcript}</p></div>}
+          {reply && <div className="mt-4 rounded-2xl border border-emerald-100 bg-emerald-50 p-5"><p className="mb-2 text-xs font-bold uppercase tracking-wider text-emerald-800">PaisaSaathi demo reply</p><p className="leading-7 text-slate-900">{reply}</p><button type="button" onClick={() => speak(reply)} className="mt-4 rounded-lg px-3 py-2 text-sm font-semibold text-emerald-800 underline underline-offset-4">Play response again</button></div>}
+          {error && <p className="mt-5 rounded-xl bg-amber-50 p-4 text-sm leading-6 text-amber-950" role="alert">{error}</p>}
+
+          <div className="mt-8 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950"><strong>Demo safety:</strong> No real bank, payment, pension or account data is accessed. Never speak account numbers, PINs, passwords or OTPs here.</div>
+        </section>
+        <p className="mt-6 text-center text-xs leading-5 text-slate-500">Speech recognition and spoken playback are provided by your browser. Recognition support varies by browser and internet connection.</p>
+      </div>
+    </main>
+  )
+}
