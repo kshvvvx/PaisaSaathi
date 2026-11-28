@@ -3,13 +3,26 @@ import { useEffect, useRef, useState } from 'react'
 // Local Vite proxies /api to FastAPI; Docker's Nginx does the same.
 const API_URL = import.meta.env.VITE_API_BASE_URL || ''
 
+// Steps of the mock complaint flow where the app is waiting for the user's answer.
+const FLOW_STEPS_IN_PROGRESS = ['awaiting_description', 'awaiting_day', 'awaiting_confirm']
+
+function makeSessionId() {
+  // A random ID that only lives in this browser tab. It is not stored anywhere.
+  return window.crypto?.randomUUID ? window.crypto.randomUUID() : `s-${Date.now()}-${Math.random().toString(16).slice(2)}`
+}
+
 export default function App() {
   const [language, setLanguage] = useState('hi-IN')
   const [status, setStatus] = useState('Ready when you are')
   const [transcript, setTranscript] = useState('')
   const [reply, setReply] = useState('')
   const [error, setError] = useState('')
+  const [sessionId] = useState(makeSessionId)
+  const [flowStep, setFlowStep] = useState('')
+  const [sampleReference, setSampleReference] = useState('')
   const recognitionRef = useRef(null)
+
+  const inComplaintFlow = FLOW_STEPS_IN_PROGRESS.includes(flowStep)
 
   useEffect(() => () => recognitionRef.current?.stop(), [])
 
@@ -28,12 +41,14 @@ export default function App() {
       const response = await fetch(`${API_URL}/api/voice/respond`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, language }),
+        body: JSON.stringify({ text, language, session_id: sessionId }),
       })
       if (!response.ok) throw new Error('The demo service returned an error.')
       const data = await response.json()
       setReply(data.response)
-      setStatus('Response ready')
+      setFlowStep(data.flow_step || '')
+      setSampleReference(data.sample_reference || '')
+      setStatus(FLOW_STEPS_IN_PROGRESS.includes(data.flow_step) ? 'Tap the microphone to answer' : 'Response ready')
       speak(data.response)
     } catch {
       const fallback = language.startsWith('hi')
@@ -47,6 +62,7 @@ export default function App() {
   function startListening() {
     setError('')
     setReply('')
+    setSampleReference('')
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
     if (!Recognition) {
       setError('Speech recognition is unavailable in this browser. Please try Chrome or Edge.')
@@ -94,12 +110,15 @@ export default function App() {
           </div>
 
           <button type="button" onClick={startListening} className="flex min-h-24 w-full items-center justify-center gap-4 rounded-2xl bg-emerald-700 px-6 py-5 text-xl font-semibold text-white shadow-lg shadow-emerald-900/15 transition hover:bg-emerald-800 focus:outline-none focus:ring-4 focus:ring-emerald-200">
-            <span className="text-3xl" aria-hidden="true">🎙</span><span>Tap to speak</span>
+            <span className="text-3xl" aria-hidden="true">🎙</span><span>{inComplaintFlow ? 'Tap to answer' : 'Tap to speak'}</span>
           </button>
           <p className="mt-4 text-center text-sm font-medium text-slate-600" role="status" aria-live="polite">{status}</p>
 
+          {inComplaintFlow && <p className="mt-3 text-center text-xs font-semibold uppercase tracking-wider text-emerald-800">Demo complaint in progress · say “cancel” to stop</p>}
+
           {transcript && <div className="mt-8 rounded-2xl bg-slate-50 p-5"><p className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">You said</p><p className="text-lg text-slate-900">{transcript}</p></div>}
           {reply && <div className="mt-4 rounded-2xl border border-emerald-100 bg-emerald-50 p-5"><p className="mb-2 text-xs font-bold uppercase tracking-wider text-emerald-800">PaisaSaathi demo reply</p><p className="leading-7 text-slate-900">{reply}</p><button type="button" onClick={() => speak(reply)} className="mt-4 rounded-lg px-3 py-2 text-sm font-semibold text-emerald-800 underline underline-offset-4">Play response again</button></div>}
+          {sampleReference && <div className="mt-4 rounded-2xl border-2 border-dashed border-amber-400 bg-amber-50 p-5"><p className="mb-2 text-xs font-bold uppercase tracking-wider text-amber-900">SAMPLE reference number · demo only</p><p className="text-2xl font-bold tracking-wider text-slate-900">{sampleReference}</p><p className="mt-2 text-sm leading-6 text-amber-950">This is not a real complaint. Nothing was sent to any bank. For a real complaint, contact your bank’s official helpline or branch.</p></div>}
           {error && <p className="mt-5 rounded-xl bg-amber-50 p-4 text-sm leading-6 text-amber-950" role="alert">{error}</p>}
 
           <div className="mt-8 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950"><strong>Demo safety:</strong> No real bank, payment, pension or account data is accessed. Never speak account numbers, PINs, passwords or OTPs here.</div>

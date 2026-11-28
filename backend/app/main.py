@@ -1,8 +1,13 @@
+import re
+import secrets
+import uuid
+from typing import Optional
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-app = FastAPI(title="PaisaSaathi Demo API", version="0.1.0")
+app = FastAPI(title="PaisaSaathi Demo API", version="0.2.0")
 
 # Local development origins only. Docker deployment can use the same local web UI.
 app.add_middleware(
@@ -17,12 +22,124 @@ app.add_middleware(
 class VoiceRequest(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
     language: str = "hi-IN"
+    # New and optional: the old frontend does not send it, and that is fine.
+    session_id: Optional[str] = Field(default=None, max_length=64)
 
 
 class VoiceReply(BaseModel):
     intent: str
     response: str
     demo: bool = True
+    # New and optional fields. The current frontend simply ignores them.
+    session_id: Optional[str] = None
+    flow_step: Optional[str] = None
+    sample_reference: Optional[str] = None
+
+
+# ---------------------------------------------------------------------------
+# Mock failed-payment complaint flow (demo only, temporary in-memory data).
+# Nothing here contacts a bank. Everything is lost when the server restarts.
+# ---------------------------------------------------------------------------
+
+SESSIONS: dict[str, dict] = {}
+MAX_SESSIONS = 200
+
+START_WORDS = ("failed", "fail", "complaint", "complain", "शिकायत", "फेल", "असफल", "विफल")
+CANCEL_WORDS = {"cancel", "stop", "रद्द", "कैंसिल"}
+NO_WORDS = {"no", "nahi", "nahin", "नहीं", "नही"}
+YES_WORDS = {
+    "yes", "confirm", "confirmed", "ok", "okay", "correct", "haan", "han", "sahi",
+    "हाँ", "हां", "हा", "जी", "ठीक", "सही", "पुष्टि", "कन्फर्म",
+}
+
+# Numbers with 6+ digits, or words like OTP / PIN / password, are never stored.
+SENSITIVE_RE = re.compile(
+    r"\d{6,}|\b(otp|pin|password|cvv)\b|ओटीपी|पिन|पासवर्ड|सीवीवी",
+    re.IGNORECASE,
+)
+
+
+def words_in(text: str) -> set[str]:
+    return {w.strip(".,!?।\"'") for w in text.lower().split()}
+
+
+def flow_reply(sid: str, step: str, hindi: bool, hi: str, en: str, ref: Optional[str] = None) -> VoiceReply:
+    return VoiceReply(
+        intent="failed_payment_flow",
+        response=hi if hindi else en,
+        session_id=sid,
+        flow_step=step,
+        sample_reference=ref,
+    )
+
+
+def start_session(sid: str) -> None:
+    if len(SESSIONS) >= MAX_SESSIONS:
+        SESSIONS.pop(next(iter(SESSIONS)))  # drop the oldest one
+    SESSIONS[sid] = {"step": "awaiting_description", "description": "", "day": ""}
+
+
+def run_complaint_step(sid: str, state: dict, text: str, hindi: bool) -> VoiceReply:
+    step = state["step"]
+    words = words_in(text)
+
+    # Cancel is always allowed. "No" counts as cancel only at the confirm step.
+    if words & CANCEL_WORDS or (step == "awaiting_confirm" and words & NO_WORDS):
+        SESSIONS.pop(sid, None)
+        return flow_reply(
+            sid, "cancelled", hindi,
+            "ठीक है, डेमो शिकायत रद्द कर दी गई। कुछ भी सहेजा या भेजा नहीं गया है।",
+            "Okay, the demo complaint was cancelled. Nothing was saved or sent.",
+        )
+
+    # Never keep anything that looks like an OTP, PIN, password or long number.
+    if SENSITIVE_RE.search(text):
+        return flow_reply(
+            sid, step, hindi,
+            "कृपया अकाउंट नंबर, पिन, पासवर्ड या ओटीपी न बोलें। मैंने इसे सहेजा नहीं है। "
+            "कृपया इसके बिना दोबारा बताइए, या 'रद्द' बोलें।",
+            "Please do not say account numbers, PINs, passwords, or OTPs. I did not save that. "
+            "Please say it again without those, or say 'cancel'.",
+        )
+
+    if step == "awaiting_description":
+        state["description"] = text.strip()[:150]
+        state["step"] = "awaiting_day"
+        return flow_reply(
+            sid, "awaiting_day", hindi,
+            "धन्यवाद। यह लगभग किस दिन हुआ? जैसे 'कल' या 'पिछले सोमवार'।",
+            "Thanks. Roughly which day did this happen? For example, 'yesterday' or 'last Monday'.",
+        )
+
+    if step == "awaiting_day":
+        state["day"] = text.strip()[:60]
+        state["step"] = "awaiting_confirm"
+        desc, day = state["description"], state["day"]
+        return flow_reply(
+            sid, "awaiting_confirm", hindi,
+            f"डेमो के लिए मैंने यह नोट किया: {desc}। दिन: {day}। "
+            "नमूना संदर्भ संख्या के लिए 'पुष्टि' बोलें, या रोकने के लिए 'रद्द' बोलें। बैंक को कुछ नहीं भेजा जाएगा।",
+            f"Here is what I noted for this demo: {desc}. Day: {day}. "
+            "Say 'confirm' to get a sample reference number, or 'cancel' to stop. Nothing will be sent to any bank.",
+        )
+
+    # step == "awaiting_confirm"
+    if words & YES_WORDS:
+        ref = f"DEMO-{secrets.token_hex(3).upper()}"
+        SESSIONS.pop(sid, None)
+        return flow_reply(
+            sid, "done", hindi,
+            f"डेमो पूरा हुआ। यह सिर्फ़ एक नमूना संदर्भ संख्या है: {ref}। यह असली नहीं है और बैंक को कुछ नहीं भेजा गया है। "
+            "असली शिकायत के लिए अपने बैंक की आधिकारिक हेल्पलाइन या शाखा से संपर्क करें।",
+            f"Demo complete. This is only a SAMPLE reference number: {ref}. It is not real, and nothing was sent to any bank. "
+            "For a real complaint, please contact your bank's official helpline or branch.",
+            ref,
+        )
+    return flow_reply(
+        sid, "awaiting_confirm", hindi,
+        "कृपया 'पुष्टि' या 'रद्द' बोलें।",
+        "Please say 'confirm' or 'cancel'.",
+    )
 
 
 @app.get("/api/health")
@@ -35,7 +152,25 @@ def respond(payload: VoiceRequest) -> VoiceReply:
     """Return a safe, deterministic demo reply. No bank systems are contacted."""
     text = payload.text.lower()
     hindi = payload.language.lower().startswith("hi")
+    sid = payload.session_id or uuid.uuid4().hex
 
+    # 1) Already in the complaint flow? Continue it.
+    state = SESSIONS.get(sid)
+    if state is not None:
+        return run_complaint_step(sid, state, payload.text, hindi)
+
+    # 2) Message looks like a failed-payment complaint? Start the flow.
+    if any(word in text for word in START_WORDS):
+        start_session(sid)
+        return flow_reply(
+            sid, "awaiting_description", hindi,
+            "यह सिर्फ़ एक डेमो है, कोई असली शिकायत दर्ज नहीं होगी। कृपया बताइए, भुगतान के साथ क्या हुआ? "
+            "अकाउंट नंबर, पिन, पासवर्ड या ओटीपी न बोलें।",
+            "This is only a demo, and no real complaint will be filed. Please tell me what happened with your payment. "
+            "Do not say account numbers, PINs, passwords, or OTPs.",
+        )
+
+    # 3) Otherwise: the original Phase 1 behavior, unchanged.
     if any(word in text for word in ("upi", "transaction", "कट", "gaya", "gaye", "पैसे")):
         intent = "transaction_help"
         response = (
@@ -59,4 +194,4 @@ def respond(payload: VoiceRequest) -> VoiceReply:
             "Hello! I am the PaisaSaathi demo. I cannot access real bank information yet. You can ask me about transaction help."
         )
 
-    return VoiceReply(intent=intent, response=response)
+    return VoiceReply(intent=intent, response=response, session_id=sid)
