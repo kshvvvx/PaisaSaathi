@@ -104,7 +104,7 @@ export default function App() {
 
           <div className="mt-8 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950"><strong>Demo safety:</strong> No real bank, payment, pension or account data is accessed. Never speak account numbers, PINs, passwords or OTPs here.</div>
         </section>
-        <p className="mt-6 text-center text-xs leading-5 text-slate-500">Speech recognition and spoken playback are provided by your browser. Recognition support varies by browser and internet connection.</p>
+        <p className="mt-6 text-center text-xs leading-5 text-slate-500">Speech recognition and spoken playback are provided by your browser. Depending on the browser, audio may be processed by its speech service. Recognition support also varies by browser and internet connection.</p>
       </div>
     </main>
   )
