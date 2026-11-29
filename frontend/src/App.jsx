@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { readTextFromImage } from './ocr'
 
 // Local Vite proxies /api to FastAPI; Docker's Nginx does the same.
 const API_URL = import.meta.env.VITE_API_BASE_URL || ''
@@ -34,6 +35,8 @@ export default function App() {
   const [smsError, setSmsError] = useState('')
   const [smsLoading, setSmsLoading] = useState(false)
   const [showSms, setShowSms] = useState(false) // the SMS card only appears when the person asks for it
+  const [ocrBusy, setOcrBusy] = useState(false)
+  const [ocrStatus, setOcrStatus] = useState('')
   const recognitionRef = useRef(null)
 
   const inComplaintFlow = FLOW_STEPS_IN_PROGRESS.includes(flowStep)
@@ -65,9 +68,42 @@ export default function App() {
       setSmsLoading(false)
     }
   }
+  async function handleImage(event) {
+    const file = event.target.files && event.target.files[0]
+    event.target.value = '' // lets the person choose the same picture again
+    if (!file) return
+    if (!file.type.startsWith('image/')) {
+      setSmsError('Please choose a picture (an image file).')
+      return
+    }
+    setSmsError('')
+    setSmsResult(null)
+    setOcrBusy(true)
+    setOcrStatus('Reading the image… the first time can take a few seconds.')
+    try {
+      const text = await readTextFromImage(file, (message) => {
+        if (message.status === 'recognizing text') {
+          setOcrStatus(`Reading the image… ${Math.round(message.progress * 100)}%`)
+        }
+      })
+      if (!text) {
+        setOcrStatus('')
+        setSmsError('I could not find any text in that picture. Try a clearer, closer photo, or paste the text.')
+      } else {
+        setSmsText(text.slice(0, 1000))
+        setOcrStatus('Text read from the picture. Please check it, fix any mistakes, then press "Explain this message".')
+      }
+    } catch {
+      setOcrStatus('')
+      setSmsError('Could not read the picture. Please try again, or paste the text instead.')
+    } finally {
+      setOcrBusy(false)
+    }
+  }
 
   function clearSms() {
     setSmsText('')
+    setOcrStatus('')
     setSmsResult(null)
     setSmsError('')
   }
@@ -176,6 +212,22 @@ export default function App() {
 
           <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950">
             <strong>Before you paste:</strong> replace any OTP, PIN, or account digits with X (for example, XXXXXX). Never type your PIN or password here.
+          </div>
+          <div className="mb-5">
+            <div className="flex flex-wrap gap-3">
+              <label className={`cursor-pointer rounded-xl border-2 border-emerald-700 px-5 py-3 font-semibold text-emerald-800 transition hover:bg-emerald-50 focus-within:ring-4 focus-within:ring-emerald-200 ${ocrBusy ? 'pointer-events-none opacity-60' : ''}`}>
+                📷 Take photo
+                <input type="file" accept="image/*" capture="environment" onChange={handleImage} disabled={ocrBusy} className="sr-only" />
+              </label>
+              <label className={`cursor-pointer rounded-xl border-2 border-emerald-700 px-5 py-3 font-semibold text-emerald-800 transition hover:bg-emerald-50 focus-within:ring-4 focus-within:ring-emerald-200 ${ocrBusy ? 'pointer-events-none opacity-60' : ''}`}>
+                🖼 Upload image
+                <input type="file" accept="image/*" onChange={handleImage} disabled={ocrBusy} className="sr-only" />
+              </label>
+            </div>
+            <p className="mt-2 text-sm leading-6 text-slate-600">
+              The picture is read on your device and is not uploaded or saved. Do not photograph anything except the message itself.
+            </p>
+            {ocrStatus && <p className="mt-2 text-sm font-medium text-emerald-900" role="status" aria-live="polite">{ocrStatus}</p>}
           </div>
 
           <label htmlFor="sms-text" className="mb-2 block font-medium text-slate-700">Message text</label>
