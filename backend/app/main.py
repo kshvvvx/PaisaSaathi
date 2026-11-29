@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from app.language import detect_language
+from app.router import SMS_WORDS, route_request
 
 app = FastAPI(title="PaisaSaathi Demo API", version="0.2.0")
 
@@ -484,6 +485,120 @@ def explain_sms(text: str) -> SmsReply:
 def explain_sms_message(payload: SmsRequest) -> SmsReply:
     """Explain a pasted SMS in plain language. Nothing is stored, logged, or sent anywhere."""
     return explain_sms(payload.text)
+# ---------------------------------------------------------------------------
+# Starting flows, and asking a short question when the request is unclear.
+# ---------------------------------------------------------------------------
+
+CLARIFY_COMPLAINT_WORDS = {"deducted", "debited", "debit", "kat", "kata", "kate", "कट", "कटे"}
+CLARIFY_BENEFIT_WORDS = {"status", "स्थिति"}
+
+
+def start_complaint_reply(sid: str, hindi: bool) -> VoiceReply:
+    start_session(sid)
+    return flow_reply(
+        sid, "awaiting_description", hindi,
+        "यह सिर्फ़ एक डेमो है, कोई असली शिकायत दर्ज नहीं होगी। कृपया बताइए, भुगतान के साथ क्या हुआ? "
+        "अकाउंट नंबर, पिन, पासवर्ड या ओटीपी न बोलें।",
+        "This is only a demo, and no real complaint will be filed. Please tell me what happened with your payment. "
+        "Do not say account numbers, PINs, passwords, or OTPs.",
+    )
+
+
+def start_benefit_reply(sid: str, hindi: bool) -> VoiceReply:
+    start_benefit_session(sid)
+    return benefit_reply(
+        sid, "awaiting_example_choice", hindi,
+        "मैं सिर्फ़ एक डेमो हूँ, इसलिए आपके असली पेंशन, डीबीटी या सब्सिडी भुगतान रिकॉर्ड नहीं देख सकता। "
+        "मैं आपसे आधार, अकाउंट नंबर, पिन, पासवर्ड या ओटीपी नहीं माँगूँगा। "
+        "क्या आप जानना चाहेंगे कि भुगतान की स्थिति कैसी दिख सकती है, एक काल्पनिक उदाहरण के साथ? 'हाँ' या 'नहीं' बोलें।",
+        "I am only a demo, so I cannot see your real pension, DBT, or subsidy payment records. "
+        "I will never ask for your Aadhaar number, account number, PIN, password, or OTP. "
+        "Would you like to hear a fictional example of how a payment status might look? Say 'yes' or 'no'.",
+    )
+
+
+def sms_help_reply(sid: str, hindi: bool) -> VoiceReply:
+    # Temporary: the SMS tools move into the conversation in Stage 3.
+    return VoiceReply(
+        intent="sms_help",
+        response=(
+            "मैं संदेश समझाने में मदद कर सकता हूँ। यह सिर्फ़ एक डेमो है और यह नहीं बता सकता कि संदेश असली है या नहीं। "
+            "कृपया इस पेज पर नीचे वाले डिब्बे में संदेश चिपकाइए। चिपकाने से पहले ओटीपी या खाते के अंकों की जगह X लिख दें।"
+            if hindi else
+            "I can help you understand a message. This is only a demo, and it cannot tell whether a message is genuine. "
+            "Please paste the message in the box lower on this page. Before pasting, replace any OTP or account digits with X."
+        ),
+        session_id=sid,
+        flow_step="sms_help",
+    )
+
+
+def clarify_reply(sid: str, step: str, hindi: bool, hi: str, en: str) -> VoiceReply:
+    return VoiceReply(
+        intent="clarify",
+        response=hi if hindi else en,
+        session_id=sid,
+        flow_step=step,
+    )
+
+
+def start_clarify_reply(sid: str, hindi: bool) -> VoiceReply:
+    if len(SESSIONS) >= MAX_SESSIONS:
+        SESSIONS.pop(next(iter(SESSIONS)))  # drop the oldest one
+    SESSIONS[sid] = {"flow": "clarify", "step": "awaiting_topic"}
+    return clarify_reply(
+        sid, "clarify", hindi,
+        "मैं ठीक से समझ नहीं पाया। क्या आपका भुगतान फेल हुआ है, क्या आप पेंशन या डीबीटी भुगतान की स्थिति जानना चाहते हैं, "
+        "या आपको किसी संदेश को समझना है?",
+        "I want to be sure I understand. Did a payment fail, do you want to check a pension or DBT payment, "
+        "or do you want help understanding a message?",
+    )
+
+
+def run_clarify_step(sid: str, state: dict, text: str, hindi: bool) -> VoiceReply:
+    words = split_into_words(text)
+
+    if words & CANCEL_WORDS:
+        SESSIONS.pop(sid, None)
+        return clarify_reply(
+            sid, "ended", hindi,
+            "ठीक है, कोई बात नहीं। कुछ भी सहेजा नहीं गया है।",
+            "Okay, no problem. Nothing was saved.",
+        )
+
+    # Never keep anything that looks like Aadhaar, OTP, PIN, password or a long number.
+    if BENEFIT_SENSITIVE_RE.search(text):
+        return clarify_reply(
+            sid, "clarify", hindi,
+            "कृपया आधार, अकाउंट नंबर, पिन, पासवर्ड या ओटीपी न बोलें। मैंने इसे सहेजा नहीं है। "
+            "बताइए: भुगतान फेल हुआ, पेंशन की स्थिति, या कोई संदेश?",
+            "Please do not say Aadhaar, account numbers, PINs, passwords, or OTPs. I did not save that. "
+            "Tell me: a failed payment, a pension status, or a message?",
+        )
+
+    if words & SMS_WORDS:
+        SESSIONS.pop(sid, None)
+        return sms_help_reply(sid, hindi)
+
+    if looks_like_failed_payment(text) or words & CLARIFY_COMPLAINT_WORDS:
+        return start_complaint_reply(sid, hindi)  # replaces the clarify session
+
+    if words & BENEFIT_WORDS or words & CLARIFY_BENEFIT_WORDS:
+        return start_benefit_reply(sid, hindi)  # replaces the clarify session
+
+    if words & NO_WORDS:
+        SESSIONS.pop(sid, None)
+        return clarify_reply(
+            sid, "ended", hindi,
+            "ठीक है, कोई बात नहीं। कुछ भी सहेजा नहीं गया है।",
+            "Okay, no problem. Nothing was saved.",
+        )
+
+    return clarify_reply(
+        sid, "clarify", hindi,
+        "कृपया बताइए: भुगतान फेल हुआ, पेंशन या डीबीटी की स्थिति, या कोई संदेश समझना है?",
+        "Please tell me: a failed payment, a pension or DBT status, or help with a message?",
+    )
 
 @app.get("/api/health")
 def health() -> dict[str, str]:
@@ -515,31 +630,24 @@ def build_reply(payload: VoiceRequest, hindi: bool, sid: str) -> VoiceReply:
     if state is not None:
         if state.get("flow") == "benefit":
             return run_benefit_step(sid, state, payload.text, hindi)
+        if state.get("flow") == "clarify":
+            return run_clarify_step(sid, state, payload.text, hindi)
         return run_complaint_step(sid, state, payload.text, hindi)
 
-    # 2) Message looks like a failed-payment complaint? Start the flow.
-    if looks_like_failed_payment(payload.text):
-        start_session(sid)
-        return flow_reply(
-            sid, "awaiting_description", hindi,
-            "यह सिर्फ़ एक डेमो है, कोई असली शिकायत दर्ज नहीं होगी। कृपया बताइए, भुगतान के साथ क्या हुआ? "
-            "अकाउंट नंबर, पिन, पासवर्ड या ओटीपी न बोलें।",
-            "This is only a demo, and no real complaint will be filed. Please tell me what happened with your payment. "
-            "Do not say account numbers, PINs, passwords, or OTPs.",
-        )
-    # 2b) Message asks about pension / DBT / subsidy status? Start that conversation.
-    if looks_like_benefit_status(payload.text):
-        start_benefit_session(sid)
-        return benefit_reply(
-            sid, "awaiting_example_choice", hindi,
-            "मैं सिर्फ़ एक डेमो हूँ, इसलिए आपके असली पेंशन, डीबीटी या सब्सिडी भुगतान रिकॉर्ड नहीं देख सकता। "
-            "मैं आपसे आधार, अकाउंट नंबर, पिन, पासवर्ड या ओटीपी नहीं माँगूँगा। "
-            "क्या आप जानना चाहेंगे कि भुगतान की स्थिति कैसी दिख सकती है, एक काल्पनिक उदाहरण के साथ? 'हाँ' या 'नहीं' बोलें।",
-            "I am only a demo, so I cannot see your real pension, DBT, or subsidy payment records. "
-            "I will never ask for your Aadhaar number, account number, PIN, password, or OTP. "
-            "Would you like to hear a fictional example of how a payment status might look? Say 'yes' or 'no'.",
-        )
+    # 2) Not in a flow yet: decide by meaning which flow fits.
+    complaint = looks_like_failed_payment(payload.text)
+    benefit = looks_like_benefit_status(payload.text)
+    route = route_request(payload.text, complaint, benefit)
 
+    if route == "complaint":
+        return start_complaint_reply(sid, hindi)
+    if route == "benefit":
+        return start_benefit_reply(sid, hindi)
+    if route == "sms":
+        return sms_help_reply(sid, hindi)
+    if route == "clarify":
+        return start_clarify_reply(sid, hindi)
+    
     # 3) Otherwise: the original Phase 1 behavior, unchanged.
     if any(word in text for word in ("upi", "transaction", "कट", "gaya", "gaye", "पैसे")):
         intent = "transaction_help"
