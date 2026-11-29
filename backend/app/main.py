@@ -292,7 +292,7 @@ def run_benefit_step(sid: str, state: dict, text: str, hindi: bool) -> VoiceRepl
 
 class SmsRequest(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
-
+    lang: Optional[str] = Field(default=None, max_length=5)  # "hi" or "en"
 
 class SmsReply(BaseModel):
     category: str
@@ -301,6 +301,8 @@ class SmsReply(BaseModel):
     explanation: str
     advice: list[str]
     disclaimer: str
+    reply_language: Optional[str] = None
+    spoken_text: Optional[str] = None  # a short version for reading aloud
     demo: bool = True
 
 
@@ -479,12 +481,121 @@ def explain_sms(text: str) -> SmsReply:
             SMS_CHECK_OFFICIAL,
         ],
     )
+SMS_DISCLAIMER_HI = (
+    "यह सिर्फ़ एक डेमो है जो सरल नियमों से काम करता है। यह नहीं बता सकता कि कोई संदेश असली है या नहीं। "
+    "पक्का करने के लिए अपने बैंक के आधिकारिक ऐप, हेल्पलाइन या शाखा से जाँच करें।"
+)
+SMS_NEVER_SHARE_HI = (
+    "अपना ओटीपी, पिन, पासवर्ड या कार्ड की जानकारी किसी को न बताएं, चाहे वह खुद को बैंक का कर्मचारी ही क्यों न बताए।"
+)
+SMS_CHECK_OFFICIAL_HI = (
+    "बैंक के आधिकारिक ऐप, कार्ड या पासबुक पर छपे हेल्पलाइन नंबर, या शाखा से जाँच करें। "
+    "संदेश में दिए गए नंबर या लिंक का इस्तेमाल न करें।"
+)
 
+# Hindi text for each result, keyed by "category:risk".
+SMS_HINDI = {
+    "secret_request:high": (
+        "ओटीपी या पिन माँगने वाला संदेश",
+        "ऐसा लगता है कि यह संदेश आपसे ओटीपी, पिन, पासवर्ड या कोई गुप्त कोड माँग रहा है। "
+        "असली बैंक और सरकारी दफ़्तर ये चीज़ें एसएमएस या फ़ोन पर नहीं माँगते। यह ठगी का आम तरीका है।",
+        [SMS_NEVER_SHARE_HI, "इस संदेश का जवाब न दें।", SMS_CHECK_OFFICIAL_HI],
+    ),
+    "suspicious_link:high": (
+        "जल्दबाज़ी वाला संदेश और लिंक",
+        "इस संदेश में लिंक है और जल्दबाज़ी या डराने वाले शब्द हैं, जैसे खाता बंद होना, अपडेट या इनाम। "
+        "ठग अक्सर लोगों से जल्दी में लिंक खुलवाने के लिए ऐसा करते हैं।",
+        ["लिंक पर न दबाएं और उससे कुछ डाउनलोड न करें।", SMS_NEVER_SHARE_HI, SMS_CHECK_OFFICIAL_HI],
+    ),
+    "suspicious_link:caution": (
+        "संदेश में लिंक है",
+        "इस संदेश में एक लिंक है। यह डेमो नहीं बता सकता कि लिंक सुरक्षित है या नकली।",
+        ["जब तक पक्का न हो जाए, लिंक पर न दबाएं।", SMS_CHECK_OFFICIAL_HI],
+    ),
+    "otp_message:info": (
+        "ओटीपी वाला संदेश",
+        "यह ओटीपी वाला संदेश लगता है। ओटीपी एक छोटे समय का कोड है, जिससे लॉगिन या भुगतान की पुष्टि होती है। "
+        "जिसके पास यह कोड होता है, वह वह काम पूरा कर सकता है।",
+        [
+            "कोड सिर्फ़ उसी ऐप या वेबसाइट में डालें जहाँ आपने खुद वह काम शुरू किया था।",
+            "अगर आपने कोड नहीं माँगा था, तो उसे अनदेखा करें और बैंक के आधिकारिक ऐप या हेल्पलाइन से संपर्क करें।",
+            SMS_NEVER_SHARE_HI,
+        ],
+    ),
+    "dbt_pension:info": (
+        "सरकारी योजना का संदेश",
+        "यह पेंशन, डीबीटी, सब्सिडी या पीएम-किसान जैसी सरकारी योजना का संदेश लगता है। "
+        "ऐसे संदेश आम तौर पर बताते हैं कि भुगतान हुआ है या प्रक्रिया में है। यह डेमो पक्का नहीं कर सकता कि भुगतान सच में हुआ।",
+        [
+            "असली भुगतान देखने के लिए योजना का आधिकारिक पोर्टल, बैंक का ऐप या पासबुक, या स्थानीय कार्यालय देखें।",
+            "सावधान रहें अगर संदेश पैसे, ओटीपी, पिन या बैंक की जानकारी माँगता है।",
+        ],
+    ),
+    "debit_alert:info": (
+        "डेबिट संदेश (पैसे कटे)",
+        "यह डेबिट संदेश लगता है। इसका मतलब है कि किसी खाते से पैसे निकले हैं। "
+        "इसमें आम तौर पर राशि, तारीख और खाता नंबर का कुछ हिस्सा होता है। यह डेमो पक्का नहीं कर सकता कि भुगतान सच में हुआ।",
+        [
+            "अगर आप इस भुगतान को पहचानते हैं, तो कुछ करने की ज़रूरत नहीं है।",
+            "अगर नहीं पहचानते, तो तुरंत बैंक के आधिकारिक ऐप या हेल्पलाइन से संपर्क करें।",
+            "असली लेन-देन बैंक के आधिकारिक ऐप या पासबुक में देखें।",
+        ],
+    ),
+    "credit_alert:info": (
+        "क्रेडिट संदेश (पैसे आए)",
+        "यह क्रेडिट संदेश लगता है। इसका मतलब है कि किसी खाते में पैसे जुड़े हैं। "
+        "यह डेमो पक्का नहीं कर सकता कि पैसे सच में आए।",
+        [
+            "अपना बैलेंस बैंक के आधिकारिक ऐप या पासबुक में देखें।",
+            "अगर कोई कहे कि पैसे गलती से भेज दिए और वापस माँगे, तो पहले अपने बैंक से पूछें।",
+        ],
+    ),
+    "unknown:unknown": (
+        "इस संदेश को पहचान नहीं पाया",
+        "यह डेमो समझ नहीं पाया कि यह किस तरह का संदेश है। इसका मतलब यह नहीं कि संदेश सुरक्षित या असुरक्षित है।",
+        [
+            "जिस संदेश पर भरोसा न हो, उसके लिंक या नंबर का इस्तेमाल न करें।",
+            SMS_NEVER_SHARE_HI,
+            SMS_CHECK_OFFICIAL_HI,
+        ],
+    ),
+}
+
+
+def localize_sms_hindi(reply: SmsReply) -> SmsReply:
+    """Swap in the Hindi text for this result. Unknown combinations stay in English."""
+    entry = SMS_HINDI.get(f"{reply.category}:{reply.risk}")
+    if entry is None:
+        return reply
+    title, explanation, advice = entry
+    return SmsReply(
+        category=reply.category,
+        risk=reply.risk,
+        title=title,
+        explanation=explanation,
+        advice=advice,
+        disclaimer=SMS_DISCLAIMER_HI,
+    )
+
+
+def build_spoken_text(reply: SmsReply) -> str:
+    """A short version to read aloud: title, explanation, first tip, disclaimer."""
+    parts = [reply.title + "।" if reply.reply_language == "hi" else reply.title + ".", reply.explanation]
+    if reply.advice:
+        parts.append(reply.advice[0])
+    parts.append(reply.disclaimer)
+    return " ".join(parts)
 
 @app.post("/api/sms/explain", response_model=SmsReply)
 def explain_sms_message(payload: SmsRequest) -> SmsReply:
     """Explain a pasted SMS in plain language. Nothing is stored, logged, or sent anywhere."""
-    return explain_sms(payload.text)
+    lang = "hi" if payload.lang == "hi" else "en"
+    reply = explain_sms(payload.text)
+    if lang == "hi":
+        reply = localize_sms_hindi(reply)
+    reply.reply_language = lang
+    reply.spoken_text = build_spoken_text(reply)
+    return reply
 # ---------------------------------------------------------------------------
 # Starting flows, and asking a short question when the request is unclear.
 # ---------------------------------------------------------------------------
