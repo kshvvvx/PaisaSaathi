@@ -1,58 +1,70 @@
 # PaisaSaathi
 
-PaisaSaathi is a **demo** of a voice-first banking help assistant. It is a learning prototype, not a real banking product.
+PaisaSaathi is a **demo** of a voice-first banking help assistant, built as a learning and hackathon prototype. It is not a real banking product.
 
 > **Important:** This app never connects to a bank, a government portal, or any payment system. It cannot see your real accounts, payments, pensions, or messages. Everything it shows is sample or rule-based demo output.
 
-## What it can do
+## How it works
 
-The app has three demo features. All of them run locally, with no API keys and no AI service.
+There is one voice conversation and no language selector. Tap the microphone and speak in Hindi, Hinglish, or English.
 
-### 1. Voice-led failed-payment complaint (mock)
+- The browser always listens as English (India), because that setting gave readable Roman-letter text for all three ways of speaking.
+- The backend detects the language from the text. Hindi and Hinglish both get a Hindi reply, written in Devanagari. English gets an English reply.
+- The backend then chooses one of three flows by simple keyword rules. If it is unsure, it asks a short follow-up question instead of guessing.
+- Replies are shown on screen and spoken aloud in the detected language.
 
-Tap the microphone and describe a failed or missing payment. The app asks what happened, asks for an approximate day, then asks you to confirm or cancel. If you confirm, it shows a reference number that starts with `DEMO-` and is clearly labeled as a **sample**.
+No API keys are needed. The main screen starts without any online service.
 
-- No complaint is filed. Nothing is sent to any bank.
+## The three demo features
+
+### 1. Failed-payment complaint (mock)
+
+Describe a failed or missing payment. The app asks what happened, asks for an approximate day, then asks you to confirm or cancel. If you confirm, it shows a reference number starting with `DEMO-`, clearly labeled as a **sample**.
+
+- No complaint is filed and nothing is sent to any bank.
 - You can say "cancel" at any step.
-- It works in Hindi, Hinglish, and English.
 
 Try saying:
 
-| Language | Phrase |
-|---|---|
-| English | "My payment failed" |
-| English | "Money was deducted but the recipient didn't get it" |
-| Hinglish | "Mere paise kat gaye lekin saamne wale ko nahi mile" |
-| Hinglish | "Paisa debit ho gaya but payment nahi pahuncha" |
-| Hindi | "मेरा पेमेंट फेल हो गया" |
+- "My payment failed"
+- "Money was deducted but the recipient didn't get it"
+- "Mere paise kat gaye lekin saamne wale ko nahi mile"
+- "Paisa debit ho gaya but payment nahi pahuncha"
+- "मेरा पेमेंट फेल हो गया"
 
-Then answer the questions, for example "money was deducted", then "yesterday", then "confirm" (or "पुष्टि"). To stop, say "cancel" (or "रद्द").
+Then answer the questions, for example "money was deducted", "yesterday", "confirm" (or "पुष्टि"). To stop, say "cancel" (or "रद्द").
 
-### 2. DBT / pension / subsidy status (fictional example)
+### 2. Pension / DBT / subsidy status (fictional example)
 
-Ask about a pension, DBT, or subsidy payment. The app says clearly that it **cannot access real payment records**, then asks whether you would like to hear a fictional example. The example is shown **only if you agree**, and it is labeled as fictional and not your actual payment. If you say no, the conversation ends politely.
+Ask about a pension, DBT, or subsidy payment. The app says clearly that it **cannot access real payment records** and asks whether you want a fictional example. The example is shown **only if you agree**, and it is labeled as fictional and not your actual payment. If you decline, the conversation ends politely.
 
 Try saying:
 
 - "What is my pension status?"
 - "DBT payment kab aaya?"
 - "PM-Kisan payment status"
-- "मेरी पेंशन कब आएगी"
+- "Meri pension kab aayegi"
 
-Then say "yes" (or "हाँ") to hear the fictional example, or "no" (or "नहीं") to stop.
+Then say "yes" (or "haan") for the fictional example, or "no" to stop.
 
-### 3. SMS explainer (pasted text)
+### 3. SMS explainer (pasted text or a photo)
 
-Paste a bank or government SMS into the box on the page and press **Explain this message**. The app gives a plain-language explanation using simple keyword rules. It recognizes:
+Say that you want help with a message, for example "I got a message about my pension" or "Mujhe ek message samajhna hai". An SMS card then appears inside the conversation. You can:
 
-- Messages that ask you to share an OTP, PIN, password, or card details (high risk)
-- Messages with links, especially urgent or pressuring ones
+- paste the message text, or
+- press **Take photo** (opens the camera on a phone, a file picker on a computer), or
+- press **Upload image**.
+
+The text in a picture is read by OCR (Tesseract.js, English and Hindi) **inside your browser**. The picture is not uploaded or saved. The recognised text appears in the box so you can fix mistakes, then press **Explain this message**. The explanation is shown and spoken in the conversation's language.
+
+The explainer uses simple keyword rules and recognises:
+
+- requests to share an OTP, PIN, password, or card details (high risk)
+- messages with links, especially urgent or pressuring ones
 - OTP messages
 - DBT, pension, or subsidy messages
-- Debit alerts and credit alerts
-- Messages it cannot identify
-
-Messages you paste are **not saved** by the app. They are read, classified, and forgotten.
+- debit and credit alerts
+- messages it cannot identify
 
 Try pasting:
 
@@ -63,55 +75,50 @@ Try pasting:
 - `PM-Kisan installment of Rs 2000 credited to your account`
 - `Hi, see you at lunch tomorrow`
 
-**Not included yet:** uploading a screenshot or photo of an SMS (image upload / OCR). You can only paste text.
-
 ## Safety and limits
 
 - **No real records.** No bank, payment, pension, or government data is accessed.
-- **Fictional output.** Complaint reference numbers (`DEMO-...`) and the benefit example are made up. No complaint is filed anywhere.
-- **The SMS checker cannot verify a message.** It uses simple keyword rules, so it can be wrong in both directions. A scam that avoids the keywords may be marked "cannot identify", and a genuine message with a link may be marked "be careful". To be sure, check through your bank's official app, helpline, or branch.
-- **Do not enter secrets.** Never speak or type OTPs, PINs, passwords, card details, Aadhaar numbers, or account numbers. The voice flows refuse and discard text that looks like these, and the SMS box warns about long numbers. This is a basic safety net, not a guarantee. Replace digits with X before pasting an SMS.
-- **Temporary data only.** Voice conversations are kept in the backend's memory and disappear when the backend restarts.
-- **Browser speech.** Speech recognition and spoken replies are provided by your browser. Depending on the browser, audio may be processed by its speech service. Use Chrome or Edge. Spoken Hindi needs a Hindi voice installed on your computer; the reply text is always shown on screen.
+- **Fictional output.** Complaint references (`DEMO-...`) and the benefit example are made up. No complaint is filed anywhere.
+- **The SMS checker cannot verify a message.** It uses simple rules, so it can be wrong both ways. A scam that avoids the keywords may be marked "cannot identify", and a genuine message with a link may be marked "be careful". Every result tells you to check through your bank's official app, helpline, or branch.
+- **Do not enter secrets.** Never speak or type OTPs, PINs, passwords, card details, Aadhaar numbers, or account numbers. The voice flows refuse and discard text that looks like these. Long digit runs read from a photo are replaced with `XXXXXX`, and the SMS box warns about long numbers. This is a basic safety net, not a guarantee.
+- **Nothing is saved.** Pasted and photographed messages are not stored. Voice conversations are kept only in the backend's memory and disappear when it restarts.
+- **Keyword understanding.** The app matches words, not full meaning. Unusual phrasing or spelling may not be understood. When unsure it asks a follow-up question.
+- **Inside a flow, topics cannot be switched.** While a complaint or pension conversation is in progress, a new sentence is taken as the answer to the current question. Say "cancel" to leave.
+- **Hinglish gets Hindi replies.** The speech recogniser cannot tell Hinglish from Hindi, so both are answered in Devanagari Hindi.
+- **Speech depends on the browser.** Speech recognition and spoken replies come from your browser (use Chrome or Edge). Depending on the browser, audio may be processed by its speech service. Recognition may mishear Hindi spoken in English mode. Spoken Hindi needs a Hindi voice installed on your computer. The reply text is always shown on screen.
+- **OCR is imperfect.** Blurry photos and Hindi text can be misread, which is why the text is shown for you to correct before it is explained.
 
-## Project structure
+## Run it with Docker (the normal way)
 
-```
-.
-├── backend/
-│   ├── app/
-│   │   └── main.py            # FastAPI app: voice flows and SMS explainer
-│   ├── tests/
-│   │   └── test_flows.py      # Automated tests for the voice flows
-│   └── requirements.txt       # Python packages (includes pytest and httpx for tests)
-├── frontend/
-│   ├── src/
-│   │   └── App.jsx            # React page: voice demo and SMS box
-│   └── package.json           # Frontend packages and scripts
-├── docker-compose.yml         # Docker packaging (see the Docker section)
-└── README.md
+You need Docker Desktop installed and running. From the project root in PowerShell:
+
+```powershell
+docker compose up --build
 ```
 
-Backend endpoints:
+- Web app: http://localhost:8080
+- Backend API test page: http://127.0.0.1:8000/docs
 
-| Method | Path | Purpose |
-|---|---|---|
-| GET | `/api/health` | Simple status check |
-| POST | `/api/voice/respond` | Voice conversation (complaint flow, pension/DBT flow, basic replies) |
-| POST | `/api/sms/explain` | Explains a pasted SMS |
+The compose file has no live reload, so after changing any code, stop the containers (`Ctrl+C`) and run the same command again.
 
-## Requirements
+To stop and remove the containers:
 
-- [Python 3](https://www.python.org/downloads/) (a recent version)
-- [Node.js](https://nodejs.org/) (LTS version)
-- [VS Code](https://code.visualstudio.com/)
-- Chrome or Edge (for speech recognition)
+```powershell
+docker compose down
+```
 
-## Run it locally in VS Code (Windows PowerShell)
+If the `docker` command is not found in your terminal, start and stop the containers from the Docker Desktop window instead.
 
-You need **two terminals**: one for the backend and one for the frontend. In VS Code, open a terminal with `` Ctrl+` `` and click the **+** icon for a second one.
+Notes:
 
-### Terminal 1: backend
+- The frontend Dockerfile deliberately copies only `package.json`, not `package-lock.json`. A lock file made on Windows lacks Rollup's Linux package, so the Linux build would fail.
+- If an old container is using port 8000, a locally started backend will show old behavior. Stop the old container first.
+
+## Run without Docker (optional, for development)
+
+Use two terminals.
+
+Backend:
 
 ```powershell
 cd backend
@@ -121,18 +128,7 @@ python -m pip install -r requirements.txt
 python -m uvicorn app.main:app --reload --port 8000
 ```
 
-- You only need `python -m venv .venv` the first time. Next time, skip it and just activate.
-- You should see `(.venv)` at the start of the line after activating.
-- Wait for `Application startup complete.`
-- Check it works: open http://127.0.0.1:8000/docs. You should see the API test page.
-
-If PowerShell says running scripts is disabled, run this once and try again:
-
-```powershell
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-```
-
-### Terminal 2: frontend
+Frontend:
 
 ```powershell
 cd frontend
@@ -140,58 +136,86 @@ npm install
 npm run dev
 ```
 
-Open the address shown in the terminal, normally http://localhost:5173/. The frontend sends `/api` requests to the backend on port 8000 through Vite's local proxy.
+Open http://localhost:5173/. Create the `.venv` only the first time. If PowerShell blocks scripts, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once.
 
 ## Run the tests
 
-In the backend terminal (with `(.venv)` active, inside the `backend` folder):
+In the backend terminal, with `(.venv)` active and inside the `backend` folder:
 
 ```powershell
 python -m pytest -v
 ```
 
-The tests cover the health check, the failed-payment complaint flow (including cancel and refusing secrets), and the DBT/pension flow. They do not need the server to be running.
+The tests do not need the server to be running. They cover:
 
-**Not covered yet:** the SMS explainer rules have no automated tests. Check them by hand at http://127.0.0.1:8000/docs or in the SMS box.
+- `test_flows.py`: the health check, the complaint flow, the pension/DBT flow, cancel, and refusing secrets
+- `test_router.py`: choosing a flow, and the follow-up questions
+- `test_sms.py`: the SMS rules, including a "never share your OTP" warning that must not hide a real request
+- `test_sms_hindi.py`: the Hindi SMS explanations and the text prepared for speaking
 
-## Docker (later packaging step)
+**Not covered by automated tests:** language detection (`language.py`), the OCR code, and the React page. Check those by hand.
 
-Docker is **not needed** for everyday development. Use the two-terminal method above first. Use Docker later, to check that the packaged version works.
+## Project structure
 
-Prerequisite: Docker Desktop installed and running. Then, from the project root:
-
-```powershell
-docker compose up --build
+```
+.
+├── backend/
+│   ├── app/
+│   │   ├── main.py        # FastAPI app: voice flows, SMS explainer, Hindi SMS text
+│   │   ├── language.py    # Detects Hindi/Hinglish vs English from text
+│   │   └── router.py      # Chooses a flow, or asks a follow-up question
+│   ├── tests/
+│   │   ├── test_flows.py
+│   │   ├── test_router.py
+│   │   ├── test_sms.py
+│   │   └── test_sms_hindi.py
+│   └── requirements.txt
+├── frontend/
+│   ├── src/
+│   │   ├── App.jsx        # The voice page and the SMS card
+│   │   └── ocr.js         # Reads text from an image in the browser
+│   ├── public/
+│   │   └── tesseract/     # OCR engine and English/Hindi data, bundled so no CDN is used
+│   ├── Dockerfile
+│   ├── nginx.conf
+│   └── package.json
+├── docker-compose.yml
+└── README.md
 ```
 
-- Backend port: 8000 (for example http://127.0.0.1:8000/docs).
-- Web app address:- http://localhost:8080
+Backend endpoints:
 
-Important: if a Docker container is already using port 8000, your local backend will show old code or fail to start. Stop the container (in Docker Desktop, or with `docker compose down`) before running the backend locally. After changing code, rebuild with `docker compose up --build`.
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/health` | Simple status check |
+| POST | `/api/voice/respond` | The voice conversation: detects language, routes to a flow, replies |
+| POST | `/api/sms/explain` | Explains a pasted or photographed SMS, in Hindi or English |
 
 ## Troubleshooting
 
-### Microphone problems
+### Microphone
 
-- **"Microphone permission was blocked."** Click the lock or tune icon in the browser address bar, set Microphone to **Allow**, and reload the page.
-- **"Speech recognition is unavailable."** Use Chrome or Edge. Some browsers do not support speech recognition.
-- **Speech stops with an error such as `no-speech` or `network`.** Speak soon after tapping the button, check your internet connection (the browser's speech service may need it), and try again.
-- **A word is misheard.** Check the "You said" box on the page. If a phrase does not start a flow, note the exact text shown.
-- **No spoken Hindi.** Your computer may not have a Hindi voice. The reply text is still shown on screen.
+- **"Microphone permission was blocked."** Click the lock icon in the address bar, set Microphone to **Allow**, and reload.
+- **"Speech recognition is unavailable."** Use Chrome or Edge.
+- **Errors such as `no-speech` or `network`.** Speak soon after tapping the button, and check your internet connection, since the browser's speech service may need it.
+- **A word is misheard or a phrase starts the wrong flow.** Check the "You said" box and note the exact text shown.
+- **No spoken Hindi.** Your computer may have no Hindi voice. The text still appears on screen.
 
-### Backend connection problems
+### Backend connection
 
-- **"Could not reach the demo service" or "Could not get an explanation."** The backend is not running, or the frontend cannot reach it. Start the backend (Terminal 1) and check http://127.0.0.1:8000/api/health. It should show `"status":"ok"`.
-- **`uvicorn is not recognized`.** The virtual environment is not active. Run `.\.venv\Scripts\Activate.ps1` and use `python -m uvicorn ...`.
-- **The docs page shows old behavior or version.** Another server may be using port 8000, such as an old Docker container. Check with `netstat -ano | findstr :8000` and stop the old one using Docker Desktop.
-- **`No module named ...`.** Activate the virtual environment and run `python -m pip install -r requirements.txt` again.
-- **`ModuleNotFoundError: No module named 'app'` when running tests.** Run `python -m pytest -v` from inside the `backend` folder, not plain `pytest`.
-- **Red error box in the frontend.** Read the file name and line number it shows. It is usually a copy-paste problem, such as a missing closing tag.
+- **"Could not reach the demo service" or "Could not get an explanation."** The backend is not running. Start it with Docker, and check http://127.0.0.1:8000/api/health, which should show `"status":"ok"`.
+- **The docs page shows old behavior.** Another server may be using port 8000. Check with `netstat -ano | findstr :8000` and stop the old container in Docker Desktop.
+- **`ModuleNotFoundError: No module named 'app'` when testing.** Run `python -m pytest -v` from inside the `backend` folder.
 
-## Not included yet
+### Photo reading (OCR)
 
-- SMS screenshot upload or OCR
+- **Stuck on "Reading the image…".** Open http://localhost:8080/tesseract/lang/hin.traineddata.gz. It should download a file. If it shows the app page instead, the folder `frontend/public/tesseract` is missing or was not rebuilt. Copy the files again and run `docker compose up --build`.
+- **"I could not find any text."** Use a sharper, closer, well-lit photo, or paste the text.
+- **Wrong words.** Edit the text in the box before pressing **Explain this message**.
+
+## Not included
+
 - Real bank, payment, or government integrations
-- AI-based message understanding
-- Automated tests for the SMS explainer
+- Any AI or cloud speech, language, or OCR service (no API keys are used)
 - Permanent storage of any kind
+- Automated tests for language detection, OCR, and the React page
