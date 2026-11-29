@@ -33,6 +33,7 @@ export default function App() {
   const [smsResult, setSmsResult] = useState(null)
   const [smsError, setSmsError] = useState('')
   const [smsLoading, setSmsLoading] = useState(false)
+  const [showSms, setShowSms] = useState(false) // the SMS card only appears when the person asks for it
   const recognitionRef = useRef(null)
 
   const inComplaintFlow = FLOW_STEPS_IN_PROGRESS.includes(flowStep)
@@ -52,10 +53,12 @@ export default function App() {
       const response = await fetch(`${API_URL}/api/sms/explain`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, lang: replyLang }),
       })
       if (!response.ok) throw new Error('The demo service returned an error.')
-      setSmsResult(await response.json())
+      const data = await response.json()
+      setSmsResult(data)
+      speak(data.spoken_text, data.reply_language || 'en')
     } catch {
       setSmsError('Could not get an explanation. Please make sure the backend is running.')
     } finally {
@@ -92,6 +95,7 @@ export default function App() {
       setReply(data.response)
       setReplyLang(data.reply_language || 'en')
       setFlowStep(data.flow_step || '')
+      if (data.flow_step === 'sms_help') setShowSms(true)
       setSampleReference(data.sample_reference || '')
       setStatus(FLOW_STEPS_IN_PROGRESS.includes(data.flow_step) ? 'Tap the microphone to answer' : 'Response ready')
       speak(data.response, data.reply_language || 'en')
@@ -161,6 +165,8 @@ export default function App() {
 
           <div className="mt-8 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950"><strong>Demo safety:</strong> No real bank, payment, pension or account data is accessed. Never speak account numbers, PINs, passwords or OTPs here.</div>
         </section>
+
+        {showSms && (
         <section className="mt-8 rounded-3xl border border-slate-200 bg-white p-6 shadow-xl shadow-emerald-950/5 sm:p-10">
           <p className="mb-2 text-sm font-semibold text-emerald-800">SMS EXPLAINER · DEMO</p>
           <h2 className="mb-3 text-2xl font-bold tracking-tight text-slate-900">Not sure about a message?</h2>
@@ -205,6 +211,13 @@ export default function App() {
             >
               Clear
             </button>
+            <button
+              type="button"
+              onClick={() => { clearSms(); setShowSms(false) }}
+              className="rounded-xl px-6 py-3 font-semibold text-slate-600 underline underline-offset-4 focus:outline-none focus:ring-4 focus:ring-slate-200"
+            >
+              Close
+            </button>
           </div>
 
           {smsError && <p className="mt-4 rounded-xl bg-amber-50 p-4 text-sm leading-6 text-amber-950" role="alert">{smsError}</p>}
@@ -224,6 +237,7 @@ export default function App() {
             </div>
           )}
         </section>
+        )}
         <p className="mt-6 text-center text-xs leading-5 text-slate-500">Speech recognition and spoken playback are provided by your browser. Depending on the browser, audio may be processed by its speech service. Recognition support also varies by browser and internet connection.</p>
       </div>
     </main>
