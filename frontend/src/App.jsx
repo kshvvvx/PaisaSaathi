@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 
 // Local Vite proxies /api to FastAPI; Docker's Nginx does the same.
 const API_URL = import.meta.env.VITE_API_BASE_URL || ''
-
+// The browser always listens as English (India). It writes Hindi and Hinglish in readable
+// Roman letters, and the backend detects the real language from the text.
+const LISTEN_LANGUAGE = 'en-IN'
 // Steps of the mock complaint flow where the app is waiting for the user's answer.
 const FLOW_STEPS_IN_PROGRESS = ['awaiting_description', 'awaiting_day', 'awaiting_confirm']
 
@@ -19,7 +21,7 @@ function makeSessionId() {
 }
 
 export default function App() {
-  const [language, setLanguage] = useState('hi-IN')
+  const [replyLang, setReplyLang] = useState('en') // language of the latest reply: "hi" or "en"
   const [status, setStatus] = useState('Ready when you are')
   const [transcript, setTranscript] = useState('')
   const [reply, setReply] = useState('')
@@ -68,11 +70,11 @@ export default function App() {
   }
   useEffect(() => () => recognitionRef.current?.stop(), [])
 
-  function speak(text) {
+  function speak(text, lang = replyLang) {
     if (!('speechSynthesis' in window)) return
     window.speechSynthesis.cancel()
     const utterance = new SpeechSynthesisUtterance(text)
-    utterance.lang = language
+    utterance.lang = lang === 'hi' ? 'hi-IN' : 'en-IN'
     window.speechSynthesis.speak(utterance)
   }
 
@@ -83,19 +85,18 @@ export default function App() {
       const response = await fetch(`${API_URL}/api/voice/respond`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, language, session_id: sessionId }),
+        body: JSON.stringify({ text, language: LISTEN_LANGUAGE, session_id: sessionId }),
       })
       if (!response.ok) throw new Error('The demo service returned an error.')
       const data = await response.json()
       setReply(data.response)
+      setReplyLang(data.reply_language || 'en')
       setFlowStep(data.flow_step || '')
       setSampleReference(data.sample_reference || '')
       setStatus(FLOW_STEPS_IN_PROGRESS.includes(data.flow_step) ? 'Tap the microphone to answer' : 'Response ready')
-      speak(data.response)
+      speak(data.response, data.reply_language || 'en')
     } catch {
-      const fallback = language.startsWith('hi')
-        ? 'डेमो सर्वर से संपर्क नहीं हो पाया। कृपया सुनिश्चित करें कि बैकएंड चालू है।'
-        : 'I could not reach the demo service. Please make sure the backend is running.'
+      const fallback = 'I could not reach the demo service. Please make sure the backend is running. / डेमो सर्वर से संपर्क नहीं हो पाया। कृपया सुनिश्चित करें कि बैकएंड चालू है।'
       setError(fallback)
       setStatus('Could not reach the demo service')
     }
@@ -113,7 +114,7 @@ export default function App() {
       return
     }
     const recognition = new Recognition()
-    recognition.lang = language
+    recognition.lang = LISTEN_LANGUAGE
     recognition.interimResults = false
     recognition.maxAlternatives = 1
     recognition.onstart = () => setStatus('Listening… speak now')
@@ -145,13 +146,6 @@ export default function App() {
           <h1 className="mb-3 text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">How can I help you today?</h1>
           <p className="mb-8 max-w-xl leading-7 text-slate-600">Tap the microphone and speak naturally. This prototype listens in your browser and reads a sample response aloud.</p>
 
-          <div className="mb-7 flex flex-col gap-3 sm:flex-row sm:items-center">
-            <label htmlFor="language" className="font-medium text-slate-700">Speaking language</label>
-            <select id="language" value={language} onChange={(event) => setLanguage(event.target.value)} className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-800 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-200">
-              <option value="hi-IN">हिन्दी</option>
-              <option value="en-IN">English (India)</option>
-            </select>
-          </div>
 
           <button type="button" onClick={startListening} className="flex min-h-24 w-full items-center justify-center gap-4 rounded-2xl bg-emerald-700 px-6 py-5 text-xl font-semibold text-white shadow-lg shadow-emerald-900/15 transition hover:bg-emerald-800 focus:outline-none focus:ring-4 focus:ring-emerald-200">
             <span className="text-3xl" aria-hidden="true">🎙</span><span>{inComplaintFlow ? 'Tap to answer' : 'Tap to speak'}</span>

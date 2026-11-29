@@ -6,6 +6,7 @@ from typing import Optional
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from app.language import detect_language
 
 app = FastAPI(title="PaisaSaathi Demo API", version="0.2.0")
 
@@ -34,7 +35,8 @@ class VoiceReply(BaseModel):
     session_id: Optional[str] = None
     flow_step: Optional[str] = None
     sample_reference: Optional[str] = None
-
+    # "hi" (Hindi/Hinglish) or "en". The frontend will use it to pick the speaking voice.
+    reply_language: Optional[str] = None
 
 # ---------------------------------------------------------------------------
 # Mock failed-payment complaint flow (demo only, temporary in-memory data).
@@ -490,10 +492,23 @@ def health() -> dict[str, str]:
 
 @app.post("/api/voice/respond", response_model=VoiceReply)
 def respond(payload: VoiceRequest) -> VoiceReply:
-    """Return a safe, deterministic demo reply. No bank systems are contacted."""
-    text = payload.text.lower()
-    hindi = payload.language.lower().startswith("hi")
+    """Detect the language from the text, then build the reply. No bank systems are contacted."""
     sid = payload.session_id or uuid.uuid4().hex
+    state = SESSIONS.get(sid)
+    previous = state.get("lang") if state else None
+    lang = detect_language(payload.text, previous)
+
+    reply = build_reply(payload, lang == "hi", sid)
+
+    if sid in SESSIONS:
+        SESSIONS[sid]["lang"] = lang  # remember the language for short answers like "yes"
+    reply.reply_language = lang
+    return reply
+
+
+def build_reply(payload: VoiceRequest, hindi: bool, sid: str) -> VoiceReply:
+    """Choose the right flow and write the reply (the old body of respond)."""
+    text = payload.text.lower()
 
     # 1) Already in a flow? Continue it.
     state = SESSIONS.get(sid)

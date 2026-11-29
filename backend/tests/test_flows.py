@@ -123,7 +123,7 @@ def test_benefit_phrases_start_conversation(text):
     data = say(text, "b1")
     assert data["intent"] == "benefit_status_flow"
     assert data["flow_step"] == "awaiting_example_choice"
-    assert "cannot see" in data["response"]
+    assert "cannot see" in data["response"] or "नहीं देख सकता" in data["response"]
     assert "FICTIONAL" not in data["response"]  # no example before the user agrees
 
 
